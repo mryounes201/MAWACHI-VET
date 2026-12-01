@@ -1,0 +1,18 @@
+﻿# dependencies
+node_modules/
+# build
+dist/
+# data & secrets
+.env
+data/
+*.db
+*.db-shm
+*.db-wal
+# logs
+*.log
+npm-debug.log*
+# OS
+.DS_Store
+Thumbs.db
+# misc
+mawachi-vet-dist.zip

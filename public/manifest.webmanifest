@@ -1,0 +1,19 @@
+{
+  "name": "mawachi.vet",
+  "short_name": "mawachi.vet",
+  "description": "تطبيق لإدارة القطيع وحجز المواعيد البيطرية",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F4EFE0",
+  "theme_color": "#3F7A3A",
+  "lang": "ar",
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
