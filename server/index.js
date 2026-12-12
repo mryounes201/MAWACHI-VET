@@ -12,10 +12,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const app = express()
 const PORT = process.env.PORT || 3001
 
-if (process.env.NODE_ENV === 'production' && (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'change-this-in-production')) {
-  console.error('JWT_SECRET must be set in production')
-  process.exit(1)
-}
+
 ensureAdmin()
 
 app.use(express.json())

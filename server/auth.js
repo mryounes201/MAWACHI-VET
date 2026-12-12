@@ -1,15 +1,35 @@
 import jwt from 'jsonwebtoken'
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
 import { findUserById } from './db.js'
 
 const COOKIE = 'mawachi_token'
+let _secret
 
 function getSecret() {
-  const secret = process.env.JWT_SECRET
-  if (!secret || secret === 'change-this-in-production') {
-    if (process.env.NODE_ENV === 'production') throw new Error('JWT_SECRET must be set in production')
-    return 'dev-mawachi-secret-change-me'
+  if (_secret) return _secret
+  const env = process.env.JWT_SECRET
+  if (env && env !== 'change-this-in-production') { _secret = env; return _secret }
+  if (process.env.NODE_ENV !== 'production') { _secret = 'dev-mawachi-secret-change-me'; return _secret }
+
+  const dir = process.env.DB_PATH ? path.dirname(process.env.DB_PATH) : path.join(process.cwd(), 'data')
+  try { fs.mkdirSync(dir, { recursive: true }) } catch {}
+  const file = path.join(dir, '.jwt_secret')
+  try {
+    if (fs.existsSync(file)) {
+      const v = fs.readFileSync(file, 'utf8').trim()
+      if (v) { _secret = v; return _secret }
+    }
+  } catch {}
+  _secret = crypto.randomBytes(48).toString('hex')
+  try {
+    fs.writeFileSync(file, _secret, { mode: 0o600 })
+    console.warn('JWT_SECRET not set; generated and saved to', file)
+  } catch {
+    console.warn('JWT_SECRET not set; generated ephemeral secret (set JWT_SECRET env for stable sessions)')
   }
-  return secret
+  return _secret
 }
 
 export function signToken(user) {
@@ -33,20 +53,20 @@ export function clearAuthCookie(res) {
 
 export function authRequired(req, res, next) {
   const token = req.cookies?.[COOKIE]
-  if (!token) return res.status(401).json({ error: 'ØºÙŠØ± Ù…ØµØ±Ø­' })
+  if (!token) return res.status(401).json({ error: 'غير مصرح' })
   try {
     const payload = jwt.verify(token, getSecret())
     const user = findUserById(payload.uid)
-    if (!user) return res.status(401).json({ error: 'ØºÙŠØ± Ù…ØµØ±Ø­' })
+    if (!user) return res.status(401).json({ error: 'غير مصرح' })
     req.user = user
     next()
   } catch {
-    return res.status(401).json({ error: 'ØºÙŠØ± Ù…ØµØ±Ø­' })
+    return res.status(401).json({ error: 'غير مصرح' })
   }
 }
 
 export function adminRequired(req, res, next) {
-  if (!req.user || req.user.role !== 'admin') return res.status(403).json({ error: 'ØµÙ„Ø§Ø­ÙŠØ§Øª Ø§Ù„Ù…Ø³Ø¤ÙˆÙ„ Ù…Ø·Ù„ÙˆØ¨Ø©' })
+  if (!req.user || req.user.role !== 'admin') return res.status(403).json({ error: 'صلاحيات المسؤول مطلوبة' })
   next()
 }
 
