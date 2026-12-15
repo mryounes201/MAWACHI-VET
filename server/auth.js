@@ -1,4 +1,4 @@
-import jwt from 'jsonwebtoken'
+﻿import jwt from 'jsonwebtoken'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -53,15 +53,15 @@ export function clearAuthCookie(res) {
 
 export function authRequired(req, res, next) {
   const token = req.cookies?.[COOKIE]
-  if (!token) return res.status(401).json({ error: 'غير مصرح' })
+  if (!token) return res.status(401).json({ error: 'يجب تسجيل الدخول' })
   try {
     const payload = jwt.verify(token, getSecret())
     const user = findUserById(payload.uid)
-    if (!user) return res.status(401).json({ error: 'غير مصرح' })
+    if (!user) return res.status(401).json({ error: 'يجب تسجيل الدخول' })
     req.user = user
     next()
   } catch {
-    return res.status(401).json({ error: 'غير مصرح' })
+    return res.status(401).json({ error: 'جلسة غير صالحة' })
   }
 }
 

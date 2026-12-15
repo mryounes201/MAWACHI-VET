@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite'
+﻿import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
 import path from 'node:path'
 import bcrypt from 'bcryptjs'
@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   vet_id INTEGER NOT NULL REFERENCES vets(id),
   date TEXT NOT NULL,
   time TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'مؤكد',
+  status TEXT NOT NULL DEFAULT 'قيد التأكيد',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -55,29 +55,66 @@ CREATE TABLE IF NOT EXISTS messages (
   text TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS posts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL DEFAULT 'video' CHECK(type IN ('video','ad')),
+  video_url TEXT NOT NULL DEFAULT '',
+  thumb_url TEXT NOT NULL DEFAULT '',
+  is_published INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `)
+
+function ensureColumn(table, column, def) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name)
+  if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`)
+}
+ensureColumn('animals', 'category', "TEXT NOT NULL DEFAULT 'بقر'")
+ensureColumn('animals', 'breed', "TEXT NOT NULL DEFAULT ''")
+ensureColumn('animals', 'sex', "TEXT NOT NULL DEFAULT ''")
+ensureColumn('animals', 'weight', "TEXT NOT NULL DEFAULT ''")
 
 const vetCount = db.prepare('SELECT COUNT(*) as c FROM vets').get().c
 if (vetCount === 0) {
   const insert = db.prepare('INSERT INTO vets (name,spec,wilaya,available_today,phone) VALUES (?,?,?,?,?)')
   const vets = [
-    ['د. أمينة بن عيسى', 'أبقار الحليب', 'سطيف', 1, '0550 00 00 01'],
-    ['د. كريم مزياني', 'الأغنام والماعز', 'الجلفة', 1, '0550 00 00 02'],
-    ['د. سمية حداد', 'الدواجن', 'البليدة', 0, '0550 00 00 03'],
-    ['د. ياسين بوقرة', 'العلاج الميداني للمواشي', 'تيارت', 0, '0550 00 00 04'],
+    ['د. أحمد بن سالم', 'طب الأبقار والأغنام', 'الجلفة', 1, '0550 00 00 01'],
+    ['د. ليلى بوعلام', 'التكاثر والولادة', 'البليدة', 1, '0550 00 00 02'],
+    ['د. كريم منصور', 'الجراحة', 'السطيف', 0, '0550 00 00 03'],
+    ['د. ياسين فوضيل', 'الطب الوقائي والتلقيح', 'تيارت', 0, '0550 00 00 04'],
   ]
   for (const v of vets) insert.run(...v)
+}
+
+const postCount = db.prepare('SELECT COUNT(*) as c FROM posts').get().c
+if (postCount === 0) {
+  db.prepare('INSERT INTO posts (title,body,type,video_url,is_published) VALUES (?,?,?,?,?)').run(
+    'أساسيات تربية المواشي: نصائح يومية',
+    'فيديو توعوي قصير حول التغذية، النظافة، المتابعة البيطرية، وتسجيل بيانات القطيع لتحسين الإنتاج.',
+    'video',
+    '/videos/livestock-education-vo.mp4',
+    1
+  )
+  db.prepare('INSERT INTO posts (title,body,type,video_url,is_published) VALUES (?,?,?,?,?)').run(
+    'إعلان: استشارة بيطرية سريعة عبر mawachi.vet',
+    'احجز موعدك مع طبيب بيطري أو تواصل مباشرة عبر المحادثة. خدمة قريبة من المربي وبواجهة عربية بسيطة.',
+    'ad',
+    '',
+    1
+  )
 }
 
 export function seedUserAnimals(userId) {
   const count = db.prepare('SELECT COUNT(*) as c FROM animals WHERE user_id=?').get(userId).c
   if (count > 0) return
-  const insert = db.prepare('INSERT INTO animals (user_id,tag,kind,age,status,notes) VALUES (?,?,?,?,?,?)')
+  const insert = db.prepare('INSERT INTO animals (user_id,tag,kind,age,status,notes,category,breed,sex,weight) VALUES (?,?,?,?,?,?,?,?,?,?)')
   const rows = [
-    [userId, '1042', 'نعجة', '3 سنوات', 'سليم', ''],
-    [userId, '1043', 'نعجة', 'سنتان', 'تلقيح قريب', ''],
-    [userId, '2007', 'بقرة', '4 سنوات', 'تحت العلاج', 'متابعة حرارة'],
-    [userId, '1051', 'كبش', '18 شهرًا', 'سليم', ''],
+    [userId, '1042', 'بقرة', '3 سنوات', 'سليم', '', 'بقر', 'محلية', 'أنثى', '420'],
+    [userId, '1043', 'بقرة', 'سنتان', 'تحتاج فحص', '', 'بقر', 'هولشتاين', 'أنثى', '380'],
+    [userId, '2007', 'نعجة', '4 سنوات', 'موعد لقاح', 'متابعة بعد اللقاح', 'غنم', 'أولاد جلال', 'أنثى', '55'],
+    [userId, '1051', 'عجل', '18 شهرا', 'سليم', '', 'بقر', 'محلي', 'ذكر', '260'],
   ]
   for (const r of rows) insert.run(...r)
 }

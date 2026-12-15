@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+﻿import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.js'
 
 const TABS = [
   ['home', 'الرئيسية', 'M3 11l9-8 9 8M5 10v10h14V10'],
+  ['media', 'الفيديوهات', 'M8 5v14l11-7z'],
   ['vets', 'البياطرة', 'M12 5v14M5 12h14M4 4h16v16H4z'],
   ['chat', 'المحادثة', 'M4 5h16v11H9l-5 4z'],
   ['herd', 'قطيعي', 'M6 15a3 3 0 100-6 3 3 0 000 6zm12 0a3 3 0 100-6 3 3 0 000 6zM12 20a3 3 0 100-6 3 3 0 000 6z'],
@@ -21,278 +22,566 @@ function Logo() {
       <ellipse cx="20" cy="27" rx="5" ry="3.6" fill="var(--wheat)" />
       <circle cx="16.5" cy="19" r="1.3" fill="var(--green)" />
       <circle cx="23.5" cy="19" r="1.3" fill="var(--green)" />
+      <path d="M20 6v4M18 8h4" stroke="var(--on-green)" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   )
 }
 function Icon({ d }) { return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg> }
-function statusClass(s) { if (s === 'سليم') return 'chip ok'; if (s === 'تحت العلاج') return 'chip warn'; return 'chip' }
+
+function AuthView({ onAuthed, notify }) {
+  const [mode, setMode] = useState('login')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit(e) {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      const data = mode === 'login'
+        ? await api.login({ email, password })
+        : await api.register({ name, email, password })
+      onAuthed(data.user)
+    } catch (err) { notify(err.message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="screen" style={{ paddingTop: 28 }}>
+      <div style={{ textAlign: 'center', marginBottom: 18 }}>
+        <div style={{ display: 'inline-block', marginBottom: 8 }}><Logo /></div>
+        <h2 style={{ margin: 0 }}>mawachi.vet</h2>
+        <p className="muted">رفيق المربي لإدارة القطيع والتواصل مع الطبيب البيطري</p>
+      </div>
+      <div className="card">
+        <div className="row" style={{ marginBottom: 12 }}>
+          <button className={'btn grow ' + (mode === 'login' ? '' : 'alt')} onClick={() => setMode('login')}>تسجيل الدخول</button>
+          <button className={'btn grow ' + (mode === 'register' ? '' : 'alt')} onClick={() => setMode('register')}>حساب جديد</button>
+        </div>
+        <form className="stack" onSubmit={submit}>
+          {mode === 'register' && <input placeholder="الاسم الكامل" value={name} onChange={e => setName(e.target.value)} required />}
+          <input type="email" placeholder="البريد الإلكتروني" value={email} onChange={e => setEmail(e.target.value)} required dir="ltr" style={{ textAlign: 'left' }} />
+          <input type="password" placeholder="كلمة المرور (6 أحرف على الأقل)" value={password} onChange={e => setPassword(e.target.value)} required dir="ltr" style={{ textAlign: 'left' }} />
+          <button className="btn" disabled={busy}>{busy ? '...' : (mode === 'login' ? 'دخول' : 'إنشاء الحساب')}</button>
+        </form>
+        <p className="muted" style={{ marginTop: 10, marginBottom: 0 }}>حساب المسؤول يظهر له زر لوحة التحكم بعد تسجيل الدخول.</p>
+      </div>
+    </div>
+  )
+}
+
+function PostCard({ post }) {
+  return (
+    <div className="card">
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+        <h3 style={{ margin: 0 }}>{post.title}</h3>
+        <span className={'chip ' + (post.type === 'ad' ? 'warn' : 'ok')}>{post.type === 'ad' ? 'إعلان' : 'فيديو'}</span>
+      </div>
+      {post.body ? <p className="muted" style={{ marginTop: 0 }}>{post.body}</p> : null}
+      {post.video_url ? (
+        <video controls preload="metadata" style={{ width: '100%', borderRadius: 12, background: '#000', maxHeight: 420 }} src={post.video_url} />
+      ) : (
+        <div className="empty">منشور إعلاني نصي</div>
+      )}
+    </div>
+  )
+}
+
+function AdminView({ notify }) {
+  const [stats, setStats] = useState(null)
+  const [users, setUsers] = useState([])
+  const [bookings, setBookings] = useState([])
+  const [vets, setVets] = useState([])
+  const [posts, setPosts] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [form, setForm] = useState({ name: '', spec: '', wilaya: '', phone: '', available_today: true })
+  const [postForm, setPostForm] = useState({ title: '', body: '', type: 'video', videoUrl: '', isPublished: '1', file: null })
+  async function load() {
+    setBusy(true)
+    try {
+      const [s, u, b, v, p] = await Promise.all([api.admin.stats(), api.admin.users(), api.admin.bookings(), api.admin.vets(), api.admin.posts()])
+      setStats(s.stats); setUsers(u.users); setBookings(b.bookings); setVets(v.vets); setPosts(p.posts)
+    } catch (e) { notify(e.message) } finally { setBusy(false) }
+  }
+  useEffect(() => { load() }, [])
+  async function addVet(e) {
+    e.preventDefault()
+    try {
+      await api.admin.addVet(form)
+      setForm({ name: '', spec: '', wilaya: '', phone: '', available_today: true })
+      notify('تمت إضافة الطبيب')
+      load()
+    } catch (e) { notify(e.message) }
+  }
+  async function addPost(e) {
+    e.preventDefault()
+    try {
+      const fd = new FormData()
+      fd.append('title', postForm.title)
+      fd.append('body', postForm.body)
+      fd.append('type', postForm.type)
+      fd.append('videoUrl', postForm.videoUrl)
+      fd.append('isPublished', postForm.isPublished)
+      if (postForm.file) fd.append('video', postForm.file)
+      await api.admin.createPost(fd)
+      setPostForm({ title: '', body: '', type: 'video', videoUrl: '', isPublished: '1', file: null })
+      const inp = document.getElementById('post-video-file'); if (inp) inp.value = ''
+      notify('تم نشر المحتوى')
+      load()
+    } catch (e) { notify(e.message) }
+  }
+  async function togglePost(post) {
+    try {
+      const fd = new FormData()
+      fd.append('isPublished', post.is_published ? '0' : '1')
+      await api.admin.updatePost(post.id, fd)
+      load()
+    } catch (e) { notify(e.message) }
+  }
+  async function deletePost(id) {
+    if (!confirm('حذف هذا المنشور؟')) return
+    try { await api.admin.deletePost(id); notify('تم الحذف'); load() } catch (e) { notify(e.message) }
+  }
+  return (
+    <div className="stack">
+      <h2>لوحة التحكم</h2>
+      {stats && (
+        <div className="stats" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
+          <div className="stat"><strong>{stats.users}</strong><span>مستخدم</span></div>
+          <div className="stat"><strong>{stats.vets}</strong><span>طبيب</span></div>
+          <div className="stat"><strong>{stats.animals}</strong><span>حيوان</span></div>
+          <div className="stat"><strong>{stats.activeBookings}</strong><span>مواعيد نشطة</span></div>
+          <div className="stat"><strong>{stats.messages}</strong><span>رسائل</span></div>
+          <div className="stat"><strong>{stats.posts}</strong><span>منشورات</span></div>
+        </div>
+      )}
+
+      <div className="card">
+        <h3>نشر فيديو / إعلان</h3>
+        <form className="stack" onSubmit={addPost}>
+          <input placeholder="العنوان" value={postForm.title} onChange={e => setPostForm({ ...postForm, title: e.target.value })} required />
+          <input placeholder="وصف قصير (اختياري)" value={postForm.body} onChange={e => setPostForm({ ...postForm, body: e.target.value })} />
+          <div className="row resp">
+            <select value={postForm.type} onChange={e => setPostForm({ ...postForm, type: e.target.value })}>
+              <option value="video">فيديو</option>
+              <option value="ad">إعلان</option>
+            </select>
+            <select value={postForm.isPublished} onChange={e => setPostForm({ ...postForm, isPublished: e.target.value })}>
+              <option value="1">منشور</option>
+              <option value="0">مسودة</option>
+            </select>
+          </div>
+          <input placeholder="رابط فيديو (YouTube/mp4) - اختياري إذا رفعت ملف" value={postForm.videoUrl} onChange={e => setPostForm({ ...postForm, videoUrl: e.target.value })} dir="ltr" style={{ textAlign: 'left' }} />
+          <input id="post-video-file" type="file" accept="video/*" onChange={e => setPostForm({ ...postForm, file: e.target.files?.[0] || null })} />
+          <div className="muted">يمكنك رفع ملف فيديو من جهازك، أو وضع رابط. الفيديو المرفوع يُحفظ على الخادم.</div>
+          <button className="btn">نشر</button>
+        </form>
+      </div>
+
+      <div className="card">
+        <h3>المنشورات والفيديوهات</h3>
+        <div className="list">
+          {posts.map(p => (
+            <div key={p.id} className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--line)', paddingBottom: 10 }}>
+              <div>
+                <div style={{ fontWeight: 700 }}>{p.title} <span className="chip" style={{ marginInlineStart: 6 }}>{p.type === 'ad' ? 'إعلان' : 'فيديو'}</span> {p.is_published ? <span className="chip ok">منشور</span> : <span className="chip">مسودة</span>}</div>
+                <div className="muted">{p.video_url || 'بدون فيديو'} </div>
+              </div>
+              <div className="row">
+                <button className="btn sm alt" onClick={() => togglePost(p)}>{p.is_published ? 'إخفاء' : 'نشر'}</button>
+                <button className="btn sm danger" onClick={() => deletePost(p.id)}>حذف</button>
+              </div>
+            </div>
+          ))}
+          {posts.length === 0 && <div className="muted">لا توجد منشورات.</div>}
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>إضافة طبيب بيطري</h3>
+        <form className="stack" onSubmit={addVet}>
+          <input placeholder="الاسم" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} required />
+          <input placeholder="التخصص" value={form.spec} onChange={e => setForm({ ...form, spec: e.target.value })} required />
+          <div className="row resp">
+            <input placeholder="الولاية" value={form.wilaya} onChange={e => setForm({ ...form, wilaya: e.target.value })} required />
+            <input placeholder="الهاتف" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} required dir="ltr" style={{ textAlign: 'left' }} />
+          </div>
+          <label className="row" style={{ fontWeight: 600 }}><input type="checkbox" checked={form.available_today} onChange={e => setForm({ ...form, available_today: e.target.checked })} style={{ width: 20, minHeight: 20 }} /> متاح اليوم</label>
+          <button className="btn">إضافة</button>
+        </form>
+      </div>
+
+      <div className="card">
+        <h3>آخر المستخدمين</h3>
+        <div className="list">
+          {users.slice(0, 8).map(u => (
+            <div key={u.id} className="row" style={{ justifyContent: 'space-between', borderBottom: '1px solid var(--line)', paddingBottom: 8 }}>
+              <div><div style={{ fontWeight: 700 }}>{u.name} {u.role === 'admin' && <span className="chip ok">مسؤول</span>}</div><div className="muted" dir="ltr" style={{ textAlign: 'left' }}>{u.email}</div></div>
+              <div className="muted">{new Date(u.created_at).toLocaleDateString('ar-DZ')}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>آخر المواعيد</h3>
+        <div className="list">
+          {bookings.slice(0, 8).map(b => (
+            <div key={b.id} style={{ borderBottom: '1px solid var(--line)', paddingBottom: 8 }}>
+              <div style={{ fontWeight: 700 }}>{b.userName} ← {b.vetName}</div>
+              <div className="muted">{b.date} {b.time} · <span className={b.status === 'ملغي' ? 'chip' : 'chip ok'}>{b.status}</span></div>
+            </div>
+          ))}
+          {bookings.length === 0 && <div className="muted">لا توجد مواعيد بعد.</div>}
+        </div>
+      </div>
+      {busy && <div className="muted">جارٍ التحميل...</div>}
+    </div>
+  )
+}
 
 export default function App() {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('home')
-  const [adminView, setAdminView] = useState(false)
   const [vets, setVets] = useState([])
-  const [herd, setHerd] = useState([])
+  const [animals, setAnimals] = useState([])
   const [bookings, setBookings] = useState([])
-  const [selectedVet, setSelectedVet] = useState(null)
+  const [posts, setPosts] = useState([])
+  const [activeVet, setActiveVet] = useState(null)
+  const [messages, setMessages] = useState([])
+  const [msgText, setMsgText] = useState('')
   const [toast, setToast] = useState('')
-  const [theme, setTheme] = useState(() => { try { return localStorage.getItem('mawachi.theme.v1') || 'system' } catch { return 'system' } })
-  const say = (t) => { setToast(t); window.clearTimeout(say._t); say._t = window.setTimeout(() => setToast(''), 2600) }
+  const [animalForm, setAnimalForm] = useState({ tag: '', category: 'بقر', kind: 'بقرة', age: '', status: 'سليم', breed: '', sex: 'أنثى', weight: '', notes: '' })
+  const [herdFilter, setHerdFilter] = useState('الكل')
+  const [bookingVet, setBookingVet] = useState(null)
+  const [bookingDate, setBookingDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [bookingTime, setBookingTime] = useState('09:00')
+  const [showAdmin, setShowAdmin] = useState(false)
+  const chatEnd = useRef(null)
 
-  useEffect(() => {
-    try { localStorage.setItem('mawachi.theme.v1', theme) } catch {}
-    const root = document.documentElement
-    if (theme === 'system') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme)
-  }, [theme])
+  function notify(m) { setToast(m); setTimeout(() => setToast(''), 2600) }
+
+  async function loadAll(u = user) {
+    const [v, p] = await Promise.all([api.vets(), api.posts()])
+    setVets(v.vets)
+    setPosts(p.posts)
+    if (u) {
+      const [a, b] = await Promise.all([api.animals(), api.bookings()])
+      setAnimals(a.animals); setBookings(b.bookings)
+    }
+  }
 
   useEffect(() => {
     (async () => {
-      try { const r = await api.me(); setUser(r.user) } catch {}
-      try { const r = await api.vets(); setVets(r.vets); setSelectedVet(r.vets[1] || r.vets[0] || null) } catch {}
-      setLoading(false)
+      try {
+        const r = await api.me(); setUser(r.user); await loadAll(r.user)
+      } catch { /* not logged in */ try { const [v,p]=await Promise.all([api.vets(), api.posts()]); setVets(v.vets); setPosts(p.posts)} catch {} }
+      finally { setLoading(false) }
     })()
   }, [])
 
-  const refreshData = async () => {
-    if (!user) return
-    const [a, b] = await Promise.all([api.animals(), api.bookings()])
-    setHerd(a.animals); setBookings(b.bookings)
+  useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
+
+  async function logout() { await api.logout().catch(() => {}); setUser(null); setAnimals([]); setBookings([]); setMessages([]); setShowAdmin(false); setTab('home'); notify('تم تسجيل الخروج') }
+
+  async function openChat(vet) {
+    if (!user) { notify('سجل الدخول أولاً'); return }
+    setActiveVet(vet); setTab('chat')
+    try { const r = await api.messages(vet.id); setMessages(r.messages) } catch (e) { notify(e.message) }
   }
-  useEffect(() => { if (user) refreshData().catch(e => say(e.message)) }, [user])
 
-  const logout = async () => { await api.logout().catch(() => {}); setUser(null); setHerd([]); setBookings([]); setTab('home'); setAdminView(false); say('تم تسجيل الخروج') }
-  const go = (t, v) => { if (v) setSelectedVet(v); setAdminView(false); setTab(t) }
-  const cycleTheme = () => setTheme(t => t === 'system' ? 'dark' : t === 'dark' ? 'light' : 'system')
+  async function sendMsg(e) {
+    e.preventDefault()
+    const text = msgText.trim()
+    if (!text || !activeVet) return
+    setMsgText('')
+    try {
+      const r = await api.sendMessage(activeVet.id, text)
+      setMessages(r.messages)
+    } catch (e) { notify(e.message); setMsgText(text) }
+  }
 
-  if (loading) return <div className="app"><div className="screen" style={{display:'grid',placeItems:'center'}}><div className="muted">جارٍ التحميل...</div></div></div>
-  if (!user) return <AuthScreen onAuth={(u) => { setUser(u); say('مرحبًا بك') }} theme={theme} cycleTheme={cycleTheme} />
+  async function addAnimal(e) {
+    e.preventDefault()
+    try {
+      await api.addAnimal(animalForm)
+      setAnimalForm({ tag: '', category: animalForm.category, kind: '', age: '', status: 'سليم', breed: '', sex: animalForm.sex, weight: '', notes: '' })
+      const a = await api.animals(); setAnimals(a.animals)
+      notify('تمت إضافة الحيوان')
+    } catch (e) { notify(e.message) }
+  }
+  async function removeAnimal(id) {
+    if (!confirm('حذف هذا الحيوان؟')) return
+    try { await api.deleteAnimal(id); setAnimals(animals.filter(a => a.id !== id)) } catch (e) { notify(e.message) }
+  }
+
+  async function book(e) {
+    e.preventDefault()
+    try {
+      await api.addBooking({ vetId: bookingVet.id, date: bookingDate, time: bookingTime })
+      const b = await api.bookings(); setBookings(b.bookings)
+      setBookingVet(null); setTab('home'); notify('تم حجز الموعد')
+    } catch (e) { notify(e.message) }
+  }
+  async function cancelBooking(id) {
+    try { await api.cancelBooking(id); const b = await api.bookings(); setBookings(b.bookings); notify('تم إلغاء الموعد') } catch (e) { notify(e.message) }
+  }
+
+  const stats = useMemo(() => ({
+    total: animals.length,
+    attention: animals.filter(a => a.status !== 'سليم').length,
+    bookings: bookings.filter(b => b.status !== 'ملغي').length,
+    cows: animals.filter(a => a.category === 'بقر').length,
+    sheep: animals.filter(a => a.category === 'غنم').length,
+    goats: animals.filter(a => a.category === 'ماعز').length,
+  }), [animals, bookings])
+  const attentionAnimals = animals.filter(a => a.status !== 'سليم')
+  const filteredAnimals = herdFilter === 'الكل' ? animals : animals.filter(a => a.category === herdFilter)
+  const KIND_OPTIONS = {
+    'بقر': ['بقرة', 'ثور', 'عجل', 'عجلة'],
+    'غنم': ['نعجة', 'كبش', 'خروف', 'حولي'],
+    'ماعز': ['ماعنز', 'تيس', 'جدي', 'جديّة'],
+  }
+  const activeVetObj = activeVet || vets[0]
+
+  if (loading) return <div className="app"><div className="screen"><p className="muted">جارٍ التحميل...</p></div></div>
+  if (!user) return <div className="app"><AuthView onAuthed={async (u) => { setUser(u); await loadAll(u) }} notify={notify} />{toast && <div className="toast">{toast}</div>}</div>
 
   return (
     <div className="app">
       <header className="top">
         <Logo />
-        <div><b>mawachi.vet</b><div><small>{user.name}{user.role==='admin'?' · مسؤول':''}</small></div></div>
+        <div>
+          <b>mawachi.vet</b>
+          <div><small>مرحبًا، {user.name}</small></div>
+        </div>
         <div className="spacer" />
-        {user.role==='admin' && <button className="icon-btn" onClick={()=>setAdminView(v=>!v)} aria-label="لوحة التحكم" title="لوحة التحكم">⚙</button>}
-        <button className="icon-btn" onClick={cycleTheme} aria-label="المظهر">{theme === 'dark' ? '☾' : theme === 'light' ? '☀' : '◐'}</button>
-        <button className="icon-btn" onClick={logout} aria-label="خروج">⎋</button>
+        {user.role === 'admin' && <button className="icon-btn" onClick={() => { setShowAdmin(v => !v); }} aria-label="لوحة التحكم" title="لوحة التحكم">⚙</button>}
+        <button className="icon-btn" onClick={logout} aria-label="خروج" title="تسجيل الخروج">↥</button>
       </header>
+
       <main className="screen">
-        {adminView ? <AdminPanel say={say} /> : (
+        {showAdmin && user.role === 'admin' ? <AdminView notify={notify} /> : (
           <>
-            {tab === 'home' && <Home herd={herd} bookings={bookings} go={go} />}
-            {tab === 'vets' && <Vets vets={vets} bookings={bookings} setBookings={setBookings} go={go} say={say} />}
-            {tab === 'chat' && <Chat vet={selectedVet || vets[0]} say={say} />}
-            {tab === 'herd' && <Herd herd={herd} setHerd={setHerd} say={say} />}
+            {tab === 'home' && (
+              <div className="stack">
+                <h2>ملخص القطيع</h2>
+                <div className="stats">
+                  <div className="stat"><strong>{stats.total}</strong><span>إجمالي القطيع</span></div>
+                  <div className="stat"><strong style={{ color: 'var(--warn)' }}>{stats.attention}</strong><span>حالات متابعة</span></div>
+                  <div className="stat"><strong>{stats.bookings}</strong><span>مواعيد</span></div>
+                </div>
+                <div className="stats">
+                  <div className="stat"><strong>{stats.cows}</strong><span>بقر</span></div>
+                  <div className="stat"><strong>{stats.sheep}</strong><span>غنم</span></div>
+                  <div className="stat"><strong>{stats.goats}</strong><span>ماعز</span></div>
+                </div>
+
+                <div className="card">
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <h3>فيديوهات وإعلانات</h3>
+                    <button className="btn sm alt" onClick={() => setTab('media')}>عرض الكل</button>
+                  </div>
+                  {posts[0] ? <PostCard post={posts[0]} /> : <p className="muted" style={{ margin: 0 }}>لا توجد منشورات بعد. سيقوم المسؤول بنشر فيديوهات وإعلانات هنا.</p>}
+                </div>
+
+                <div className="card">
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <h3>حيوانات تحتاج متابعة</h3>
+                    <button className="btn sm alt" onClick={() => setTab('herd')}>عرض الكل</button>
+                  </div>
+                  <div className="list">
+                    {attentionAnimals.length === 0 && <p className="muted" style={{ margin: 0 }}>لا توجد حالات متابعة.</p>}
+                    {attentionAnimals.map(a => (
+                      <div key={a.id} className="row" style={{ justifyContent: 'space-between' }}>
+                        <div className="row"><span className="tag">{a.tag}</span><div><div style={{ fontWeight: 700 }}>{a.kind}</div><div className="muted">{a.age}</div></div></div>
+                        <span className="chip warn">{a.status}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="card">
+                  <h3>المواعيد القادمة</h3>
+                  <div className="list">
+                    {bookings.filter(b => b.status !== 'ملغي').length === 0 && <p className="muted" style={{ margin: 0 }}>لا يوجد موعد. احجز من تبويب البياطرة.</p>}
+                    {bookings.filter(b => b.status !== 'ملغي').slice(0, 3).map(b => (
+                      <div key={b.id} className="row resp" style={{ justifyContent: 'space-between' }}>
+                        <div>
+                          <div style={{ fontWeight: 700 }}>{b.vetName}</div>
+                          <div className="muted">{fmtDate(b.date)} - {b.time}</div>
+                        </div>
+                        <div className="row">
+                          <span className="chip ok">{b.status}</span>
+                          <button className="btn sm danger" onClick={() => cancelBooking(b.id)}>إلغاء</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === 'media' && (
+              <div className="stack">
+                <h2>الفيديوهات والإعلانات</h2>
+                <p className="muted" style={{ marginTop: -6 }}>محتوى توعوي وإعلانات من mawachi.vet لمساعدة المربي.</p>
+                {posts.length === 0 && <div className="empty">لا توجد فيديوهات أو إعلانات بعد.</div>}
+                {posts.map(p => <PostCard key={p.id} post={p} />)}
+              </div>
+            )}
+
+            {tab === 'vets' && (
+              <div className="stack">
+                <h2>الأطباء البيطريون</h2>
+                {vets.map(v => (
+                  <div key={v.id} className="card">
+                    <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: 18 }}>{v.name}</div>
+                        <div className="muted">{v.spec}</div>
+                        <div className="muted">{v.wilaya} · <span dir="ltr">{v.phone}</span></div>
+                      </div>
+                      <span className={'chip ' + (v.available ? 'ok' : '')}>{v.available ? 'متاح اليوم' : 'غير متاح'}</span>
+                    </div>
+                    <div className="row" style={{ marginTop: 12 }}>
+                      <button className="btn" onClick={() => { setBookingVet(v); setTab('book') }}>حجز موعد</button>
+                      <button className="btn alt" onClick={() => openChat(v)}>مراسلة</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {tab === 'book' && bookingVet && (
+              <div className="stack">
+                <button className="btn alt" style={{ alignSelf: 'flex-start' }} onClick={() => setTab('vets')}>→ رجوع</button>
+                <h2>حجز موعد</h2>
+                <div className="card">
+                  <div style={{ fontWeight: 800 }}>{bookingVet.name}</div>
+                  <div className="muted">{bookingVet.spec} - {bookingVet.wilaya}</div>
+                </div>
+                <form className="card stack" onSubmit={book}>
+                  <label>التاريخ<input type="date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} required /></label>
+                  <label>الوقت
+                    <select value={bookingTime} onChange={e => setBookingTime(e.target.value)}>
+                      {['09:00','09:30','10:00','10:30','11:00','14:00','14:30','15:00','16:00'].map(t => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </label>
+                  <button className="btn">تأكيد الحجز</button>
+                </form>
+              </div>
+            )}
+
+            {tab === 'chat' && (
+              <div className="stack">
+                <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                  <h2 style={{ margin: 0 }}>المحادثة</h2>
+                  <select value={activeVetObj?.id || ''} onChange={e => { const v = vets.find(x => x.id === Number(e.target.value)); if (v) openChat(v) }} style={{ maxWidth: 260 }}>
+                    {vets.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+                  </select>
+                </div>
+                <div className="card">
+                  <div className="muted" style={{ marginBottom: 10 }}>مع {activeVetObj?.name} - {activeVetObj?.spec}</div>
+                  <div className="msgs">
+                    {messages.map(m => <div key={m.id} className={'m ' + (m.me ? 'me' : '')}>{m.text}</div>)}
+                    <div ref={chatEnd} />
+                  </div>
+                  <form className="row" onSubmit={sendMsg}>
+                    <input placeholder="اكتب رسالتك..." value={msgText} onChange={e => setMsgText(e.target.value)} />
+                    <button className="btn" type="submit">إرسال</button>
+                  </form>
+                  <p className="muted" style={{ marginBottom: 0, marginTop: 8, fontSize: 12 }}>المحادثة محفوظة. يتم رد تلقائي الآن، ويمكن للطبيب الرد لاحقًا من لوحة الإدارة (قابل للتطوير).</p>
+                </div>
+              </div>
+            )}
+
+            {tab === 'herd' && (
+              <div className="stack">
+                <h2>سجل القطيع</h2>
+                <div className="stats">
+                  <div className="stat"><strong>{stats.cows}</strong><span>بقر</span></div>
+                  <div className="stat"><strong>{stats.sheep}</strong><span>غنم</span></div>
+                  <div className="stat"><strong>{stats.goats}</strong><span>ماعز</span></div>
+                </div>
+                <form className="card stack" onSubmit={addAnimal}>
+                  <h3>إضافة حيوان</h3>
+                  <div className="row resp">
+                    <label className="grow">نوع الماشية
+                      <select value={animalForm.category} onChange={e => {
+                        const cat = e.target.value;
+                        const kinds = KIND_OPTIONS[cat] || [];
+                        setAnimalForm({ ...animalForm, category: cat, kind: kinds[0] || '' })
+                      }}>
+                        {['بقر','غنم','ماعز'].map(k => <option key={k} value={k}>{k}</option>)}
+                      </select>
+                    </label>
+                    <label className="grow">الصنف
+                      <select value={animalForm.kind} onChange={e => setAnimalForm({ ...animalForm, kind: e.target.value })}>
+                        {(KIND_OPTIONS[animalForm.category] || []).map(k => <option key={k} value={k}>{k}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="row resp">
+                    <input placeholder="رقم الأذن (مثال: 1055)" value={animalForm.tag} onChange={e => setAnimalForm({ ...animalForm, tag: e.target.value })} required />
+                    <input placeholder="العمر (مثال: سنتان)" value={animalForm.age} onChange={e => setAnimalForm({ ...animalForm, age: e.target.value })} required />
+                  </div>
+                  <div className="row resp">
+                    <input placeholder="السلالة (اختياري)" value={animalForm.breed} onChange={e => setAnimalForm({ ...animalForm, breed: e.target.value })} />
+                    <select value={animalForm.sex} onChange={e => setAnimalForm({ ...animalForm, sex: e.target.value })}>
+                      <option value="">الجنس (اختياري)</option>
+                      <option value="أنثى">أنثى</option>
+                      <option value="ذكر">ذكر</option>
+                    </select>
+                  </div>
+                  <div className="row resp">
+                    <input placeholder="الوزن كغ (اختياري)" value={animalForm.weight} onChange={e => setAnimalForm({ ...animalForm, weight: e.target.value })} />
+                    <select value={animalForm.status} onChange={e => setAnimalForm({ ...animalForm, status: e.target.value })}>
+                      {['سليم','تحتاج فحص','موعد لقاح','علاج','حامل','رضاعة'].map(s => <option key={s}>{s}</option>)}
+                    </select>
+                  </div>
+                  <input placeholder="ملاحظة (اختياري)" value={animalForm.notes} onChange={e => setAnimalForm({ ...animalForm, notes: e.target.value })} />
+                  <button className="btn">+ إضافة للقطيع</button>
+                </form>
+
+                <div className="card">
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <h3 style={{ margin: 0 }}>حيوانات القطيع ({filteredAnimals.length})</h3>
+                  </div>
+                  <div className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
+                    {['الكل','بقر','غنم','ماعز'].map(f => (
+                      <button key={f} className={'btn sm ' + (herdFilter === f ? '' : 'alt')} onClick={() => setHerdFilter(f)}>{f}</button>
+                    ))}
+                  </div>
+                  <div className="list">
+                    {filteredAnimals.map(a => (
+                      <div key={a.id} className="card" style={{ marginBottom: 0 }}>
+                        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                          <div className="row"><span className="tag">{a.tag}</span><div><div style={{ fontWeight: 800 }}>{a.kind} {a.category ? <span className="chip" style={{ marginInlineStart: 6 }}>{a.category}</span> : null}</div><div className="muted">{a.age}{a.breed ? ` · ${a.breed}` : ''}{a.sex ? ` · ${a.sex}` : ''}{a.weight ? ` · ${a.weight} كغ` : ''}</div></div></div>
+                          <span className={'chip ' + (a.status === 'سليم' ? 'ok' : a.status === 'تحتاج فحص' ? 'warn' : '')}>{a.status}</span>
+                        </div>
+                        {a.notes && <div className="muted" style={{ marginTop: 8 }}>{a.notes}</div>}
+                        <div style={{ marginTop: 10 }}><button className="btn sm danger" onClick={() => removeAnimal(a.id)}>حذف</button></div>
+                      </div>
+                    ))}
+                    {filteredAnimals.length === 0 && <div className="empty">لا يوجد حيوانات في هذا التصنيف.</div>}
+                  </div>
+                </div>
+              </div>
+            )}
           </>
         )}
       </main>
-      {toast && <div className="toast" role="status">{toast}</div>}
-      {!adminView && <nav aria-label="التنقل الرئيسي">
-        {TABS.map(([k, l, d]) => (
-          <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}><Icon d={d} />{l}</button>
+
+      <nav aria-label="التنقل">
+        {TABS.map(([id, label, d]) => (
+          <button key={id} aria-current={tab === id && !showAdmin ? 'page' : undefined} onClick={() => { setShowAdmin(false); setTab(id); if (id === 'chat' && !activeVet && vets[0]) openChat(vets[0]) }}>
+            <Icon d={d} />
+            <span>{label}</span>
+          </button>
         ))}
-      </nav>}
-    </div>
-  )
-}
+      </nav>
 
-function AuthScreen({ onAuth, theme, cycleTheme }) {
-  const [mode, setMode] = useState('login')
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [err, setErr] = useState('')
-  const [busy, setBusy] = useState(false)
-  const submit = async (e) => {
-    e.preventDefault(); setErr(''); setBusy(true)
-    try {
-      const fn = mode === 'login' ? api.login : api.register
-      const payload = mode === 'login' ? { email, password } : { name, email, password }
-      const r = await fn(payload); onAuth(r.user)
-    } catch (e) { setErr(e.message) } finally { setBusy(false) }
-  }
-  return (
-    <div className="app">
-      <header className="top"><Logo /><div><b>mawachi.vet</b><div><small>تطبيق إدارة القطيع</small></div></div><div className="spacer" /><button className="icon-btn" onClick={cycleTheme}>{theme === 'dark' ? '☾' : theme === 'light' ? '☀' : '◐'}</button></header>
-      <main className="screen">
-        <div className="card" style={{maxWidth:520, margin:'24px auto'}}>
-          <h2 style={{marginTop:0}}>{mode === 'login' ? 'تسجيل الدخول' : 'إنشاء حساب'}</h2>
-          <p className="muted">نسخة جاهزة للإطلاق مع قاعدة بيانات ولوحة تحكم.</p>
-          <form className="stack" onSubmit={submit}>
-            {mode === 'register' && <input placeholder="الاسم" value={name} onChange={e => setName(e.target.value)} required />}
-            <input type="email" placeholder="البريد الإلكتروني" value={email} onChange={e => setEmail(e.target.value)} required />
-            <input type="password" placeholder="كلمة المرور (6 أحرف على الأقل)" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} />
-            {err && <div style={{color:'var(--danger)', fontWeight:700}}>{err}</div>}
-            <button className="btn" disabled={busy}>{busy ? '...' : mode === 'login' ? 'دخول' : 'إنشاء حساب'}</button>
-          </form>
-          <div style={{marginTop:12}}><button className="btn alt" style={{width:'100%'}} onClick={() => { setMode(m => m === 'login' ? 'register' : 'login'); setErr('') }}>{mode === 'login' ? 'ليس لديك حساب؟ إنشاء حساب' : 'لديك حساب؟ تسجيل الدخول'}</button></div>
-        </div>
-      </main>
-    </div>
-  )
-}
-
-function Home({ herd, bookings, go }) {
-  const due = herd.filter(a => a.status === 'تلقيح قريب').length
-  const sick = herd.filter(a => a.status === 'تحت العلاج').length
-  const next = [...bookings].filter(b => b.status !== 'ملغى').sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0]
-  return (
-    <div>
-      <h2>قطيعك اليوم</h2>
-      <div className="stats">
-        <div className="stat"><strong>{herd.length}</strong><span>رأسًا</span></div>
-        <div className="stat"><strong>{due}</strong><span>تلقيح قريب</span></div>
-        <div className="stat"><strong>{sick}</strong><span>تحت العلاج</span></div>
-      </div>
-      <div className="card">
-        <h3>الموعد القادم</h3>
-        {next ? (<div><div><b>{next.vetName}</b> – {next.wil}</div><div className="muted">{fmtDate(next.date)} الساعة {next.time}</div><div style={{marginTop:8}}><span className={next.status==='مؤكد'?'chip ok':'chip'}>{next.status}</span></div></div>)
-        : (<><p className="muted" style={{margin:'6px 0 10px'}}>لا يوجد موعد محجوز.</p><button className="btn" onClick={() => go('vets')}>ابحث عن بيطري</button></>)}
-      </div>
-      <div className="row resp"><button className="btn grow" onClick={() => go('vets')}>احجز موعدًا</button><button className="btn alt grow" onClick={() => go('chat')}>استشارة عن بعد</button></div>
-    </div>
-  )
-}
-
-function Vets({ vets, bookings, setBookings, go, say }) {
-  const [q, setQ] = useState('')
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
-  const [time, setTime] = useState('10:00')
-  const list = useMemo(() => { const t = q.trim(); return vets.filter(v => !t || (v.name + v.wil + v.spec).includes(t)) }, [q, vets])
-  const book = async (v) => { try { const r = await api.addBooking({ vetId: v.id, date, time }); setBookings(prev => [r.booking, ...prev]); say('تم حجز الموعد') } catch (e) { say(e.message) } }
-  const cancel = async (id) => { try { const r = await api.cancelBooking(id); setBookings(prev => prev.map(b => b.id === id ? r.booking : b)); say('تم إلغاء الموعد') } catch (e) { say(e.message) } }
-  return (
-    <div>
-      <h2>البياطرة</h2>
-      <div className="card stack">
-        <input type="search" placeholder="ابحث بالاسم أو الولاية أو التخصص" value={q} onChange={e => setQ(e.target.value)} />
-        <div className="row resp">
-          <div className="grow"><div className="muted" style={{marginBottom:4}}>تاريخ الموعد</div><input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
-          <div className="grow"><div className="muted" style={{marginBottom:4}}>الوقت</div><input type="time" value={time} onChange={e => setTime(e.target.value)} /></div>
-        </div>
-      </div>
-      <div className="list">
-        {list.map(v => (
-          <div className="card" key={v.id}>
-            <div className="row wrap"><b className="grow">{v.name}</b>{v.today && <span className="chip ok">متاح اليوم</span>}</div>
-            <div className="muted">{v.spec} · {v.wil}</div><div className="muted">هاتف: {v.phone}</div>
-            <div className="row resp" style={{marginTop:10}}><button className="btn grow" onClick={() => book(v)}>احجز موعدًا</button><button className="btn alt grow" onClick={() => go('chat', v)}>استشارة</button></div>
-          </div>
-        ))}
-      </div>
-      <div className="card" style={{marginTop:12}}>
-        <h3>مواعيدي</h3>
-        {bookings.length ? bookings.map(b => (
-          <div key={b.id} className="row wrap" style={{borderTop:'1px solid var(--line)', paddingTop:10, marginTop:10}}>
-            <div className="grow"><div><b>{b.vetName}</b> <span className="muted">– {b.wil}</span></div><div className="muted">{fmtDate(b.date)} الساعة {b.time}</div></div>
-            <span className={b.status === 'مؤكد' ? 'chip ok' : 'chip'}>{b.status}</span>
-            {b.status !== 'ملغى' && <button className="btn danger sm" onClick={() => cancel(b.id)}>إلغاء</button>}
-          </div>
-        )) : <p className="muted" style={{margin:0}}>لا توجد مواعيد بعد.</p>}
-      </div>
-    </div>
-  )
-}
-
-function Chat({ vet, say }) {
-  const [msgs, setMsgs] = useState([])
-  const [t, setT] = useState('')
-  const [busy, setBusy] = useState(false)
-  const end = useRef(null)
-  useEffect(() => { if (!vet) return; api.messages(vet.id).then(r => setMsgs(r.messages)).catch(e => say(e.message)) }, [vet?.id])
-  useEffect(() => { end.current && end.current.scrollIntoView({ block: 'end' }) }, [msgs])
-  const send = async () => { const x = t.trim(); if (!x || !vet || busy) return; setBusy(true); setT(''); try { const r = await api.sendMessage(vet.id, x); setMsgs(r.messages) } catch (e) { say(e.message); setT(x) } finally { setBusy(false) } }
-  if (!vet) return <div className="empty">اختر بيطريًا من تبويب البياطرة.</div>
-  return (
-    <div>
-      <h2>{vet.name}</h2>
-      <p className="muted" style={{marginTop:-8}}>{vet.spec} · {vet.wil} · محفوظ على الخادم</p>
-      <div className="card">
-        <div className="msgs" aria-live="polite">{msgs.map(m => <div key={m.id} className={'m' + (m.me ? ' me' : '')}>{m.text}</div>)}<div ref={end} /></div>
-        <div className="row"><input aria-label="اكتب رسالتك" placeholder="اكتب رسالتك" value={t} onChange={e => setT(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} /><button className="btn" onClick={send} disabled={busy}>أرسل</button></div>
-      </div>
-    </div>
-  )
-}
-
-function Herd({ herd, setHerd, say }) {
-  const [tag, setTag] = useState(''); const [kind, setKind] = useState('نعجة'); const [age, setAge] = useState(''); const [status, setStatus] = useState('سليم'); const [notes, setNotes] = useState(''); const [q, setQ] = useState(''); const [editId, setEditId] = useState(null)
-  const reset = () => { setTag(''); setKind('نعجة'); setAge(''); setStatus('سليم'); setNotes(''); setEditId(null) }
-  const submit = async () => {
-    const payload = { tag: tag.trim(), kind, age: age.trim() || 'غير محدد', status, notes }
-    if (!payload.tag) { say('اكتب رقم الحلقة أولًا'); return }
-    try { if (editId) { const r = await api.updateAnimal(editId, payload); setHerd(prev => prev.map(a => a.id === editId ? r.animal : a)); say('تم تحديث بيانات الحيوان') } else { const r = await api.addAnimal(payload); setHerd(prev => [r.animal, ...prev]); say('تمت إضافة الحيوان') } reset() } catch (e) { say(e.message) }
-  }
-  const edit = (a) => { setEditId(a.id); setTag(a.tag); setKind(a.kind); setAge(a.age === 'غير محدد' ? '' : a.age); setStatus(a.status); setNotes(a.notes || '') }
-  const remove = async (id) => { try { await api.deleteAnimal(id); setHerd(prev => prev.filter(a => a.id !== id)); if (editId === id) reset(); say('تم حذف الحيوان') } catch (e) { say(e.message) } }
-  const list = herd.filter(a => { const t = q.trim(); return !t || (a.tag + a.kind + a.status + (a.notes || '')).includes(t) })
-  return (
-    <div>
-      <h2>قطيعي</h2>
-      <div className="card stack">
-        <h3>{editId ? 'تعديل حيوان' : 'إضافة حيوان'}</h3>
-        <div className="row resp"><input placeholder="رقم الحلقة" value={tag} onChange={e => setTag(e.target.value)} /><select value={kind} onChange={e => setKind(e.target.value)}><option>نعجة</option><option>كبش</option><option>بقرة</option><option>ماعز</option><option>عجل</option></select></div>
-        <div className="row resp"><input placeholder="العمر (مثال: سنتان)" value={age} onChange={e => setAge(e.target.value)} /><select value={status} onChange={e => setStatus(e.target.value)}><option>سليم</option><option>تلقيح قريب</option><option>تحت العلاج</option><option>مراقبة</option></select></div>
-        <input placeholder="ملاحظات (اختياري)" value={notes} onChange={e => setNotes(e.target.value)} />
-        <div className="row resp"><button className="btn grow" onClick={submit}>{editId ? 'حفظ التعديل' : 'أضف إلى القطيع'}</button>{editId && <button className="btn alt grow" onClick={reset}>إلغاء التعديل</button>}</div>
-      </div>
-      <div className="card"><input type="search" placeholder="ابحث برقم الحلقة أو النوع أو الحالة" value={q} onChange={e => setQ(e.target.value)} /></div>
-      <div className="list">{list.length ? list.map(a => (
-        <div className="card" key={a.id}>
-          <div className="row wrap"><span className="tag">{a.tag}</span><div className="grow"><b>{a.kind}</b><div className="muted">{a.age}</div></div><span className={statusClass(a.status)}>{a.status}</span></div>
-          {a.notes ? <div className="muted" style={{marginTop:8}}>ملاحظة: {a.notes}</div> : null}
-          <div className="row resp" style={{marginTop:10}}><button className="btn alt grow" onClick={() => edit(a)}>تعديل</button><button className="btn danger grow" onClick={() => remove(a.id)}>حذف</button></div>
-        </div>
-      )) : <div className="empty">لا توجد حيوانات مطابقة.</div>}</div>
-    </div>
-  )
-}
-
-function AdminPanel({ say }) {
-  const [stats, setStats] = useState(null)
-  const [users, setUsers] = useState([])
-  const [bookings, setBookings] = useState([])
-  const [vets, setVets] = useState([])
-  const [form, setForm] = useState({ name:'', spec:'', wilaya:'', phone:'', available_today:true })
-  const load = async () => {
-    try {
-      const [s,u,b,v] = await Promise.all([api.adminStats(), api.adminUsers(), api.adminBookings(), api.adminVets()])
-      setStats(s.stats); setUsers(u.users); setBookings(b.bookings); setVets(v.vets)
-    } catch (e) { say(e.message) }
-  }
-  useEffect(()=>{ load() }, [])
-  const addVet = async (e) => {
-    e.preventDefault()
-    try { await api.adminAddVet(form); setForm({ name:'', spec:'', wilaya:'', phone:'', available_today:true }); say('تمت إضافة البيطري'); load() }
-    catch(e){ say(e.message) }
-  }
-  return (
-    <div>
-      <h2>لوحة التحكم</h2>
-      {stats && <div className="stats" style={{gridTemplateColumns:'repeat(3,1fr)'}}>
-        <div className="stat"><strong>{stats.users}</strong><span>مستخدم</span></div>
-        <div className="stat"><strong>{stats.animals}</strong><span>حيوان</span></div>
-        <div className="stat"><strong>{stats.bookings}</strong><span>حجز</span></div>
-        <div className="stat"><strong>{stats.activeBookings}</strong><span>حجز مؤكد</span></div>
-        <div className="stat"><strong>{stats.messages}</strong><span>رسالة</span></div>
-        <div className="stat"><strong>{stats.vets}</strong><span>بيطري</span></div>
-      </div>}
-
-      <div className="card">
-        <h3>إضافة بيطري</h3>
-        <form className="stack" onSubmit={addVet}>
-          <div className="row resp"><input placeholder="الاسم" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} required /><input placeholder="التخصص" value={form.spec} onChange={e=>setForm({...form,spec:e.target.value})} required /></div>
-          <div className="row resp"><input placeholder="الولاية" value={form.wilaya} onChange={e=>setForm({...form,wilaya:e.target.value})} required /><input placeholder="الهاتف" value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} required /></div>
-          <label className="row"><input type="checkbox" checked={form.available_today} onChange={e=>setForm({...form,available_today:e.target.checked})} style={{width:20,height:20}} /> متاح اليوم</label>
-          <button className="btn">إضافة</button>
-        </form>
-      </div>
-
-      <div className="card"><h3>آخر المستخدمين</h3><div className="list">{users.slice(0,8).map(u=><div key={u.id} className="row wrap" style={{borderTop:'1px solid var(--line)',paddingTop:8}}><div className="grow"><b>{u.name}</b><div className="muted">{u.email}</div></div><span className="chip">{u.role}</span></div>)}</div></div>
-      <div className="card"><h3>آخر الحجوزات</h3><div className="list">{bookings.slice(0,8).map(b=><div key={b.id} style={{borderTop:'1px solid var(--line)',paddingTop:8}}><b>{b.userName}</b> → {b.vetName}<div className="muted">{b.date} {b.time} · {b.status}</div></div>)}</div></div>
-      <div className="card"><h3>البياطرة</h3><div className="list">{vets.map(v=><div key={v.id} style={{borderTop:'1px solid var(--line)',paddingTop:8}}><b>{v.name}</b> <span className="muted">· {v.wilaya}</span><div className="muted">{v.spec} · {v.phone} {v.available_today?'· متاح':''}</div></div>)}</div></div>
+      {toast && <div className="toast" role="status" aria-live="polite">{toast}</div>}
     </div>
   )
 }

@@ -1,4 +1,4 @@
-const API = ''
+﻿const API = ''
 
 async function req(path, options = {}) {
   const res = await fetch(API + path, {
@@ -6,6 +6,18 @@ async function req(path, options = {}) {
     credentials: 'include',
     ...options,
   })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const err = new Error(data.error || 'حدث خطأ')
+    err.status = res.status
+    err.data = data
+    throw err
+  }
+  return data
+}
+
+async function reqForm(path, formData, method = 'POST') {
+  const res = await fetch(API + path, { method, body: formData, credentials: 'include' })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     const err = new Error(data.error || 'حدث خطأ')
@@ -31,9 +43,16 @@ export const api = {
   cancelBooking: (id) => req(`/api/bookings/${id}/cancel`, { method: 'PATCH' }),
   messages: (vetId) => req(`/api/messages/${vetId}`),
   sendMessage: (vetId, text) => req(`/api/messages/${vetId}`, { method: 'POST', body: JSON.stringify({ text }) }),
-adminStats: () => req('/api/admin/stats'),
-  adminUsers: () => req('/api/admin/users'),
-  adminBookings: () => req('/api/admin/bookings'),
-  adminVets: () => req('/api/admin/vets'),
-  adminAddVet: (body) => req('/api/admin/vets', { method: 'POST', body: JSON.stringify(body) }),
+  posts: () => req('/api/posts'),
+  admin: {
+    stats: () => req('/api/admin/stats'),
+    users: () => req('/api/admin/users'),
+    bookings: () => req('/api/admin/bookings'),
+    vets: () => req('/api/admin/vets'),
+    addVet: (body) => req('/api/admin/vets', { method: 'POST', body: JSON.stringify(body) }),
+    posts: () => req('/api/admin/posts'),
+    createPost: (formData) => reqForm('/api/admin/posts', formData, 'POST'),
+    updatePost: (id, formData) => reqForm(`/api/admin/posts/${id}`, formData, 'PUT'),
+    deletePost: (id) => req(`/api/admin/posts/${id}`, { method: 'DELETE' }),
+  }
 }
