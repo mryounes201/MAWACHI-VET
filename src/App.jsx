@@ -1,5 +1,6 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.js'
+import { Legal } from './Legal.jsx'
 
 const TABS = [
   ['home', 'الرئيسية', 'M3 11l9-8 9 8M5 10v10h14V10'],
@@ -28,7 +29,7 @@ function Logo() {
 }
 function Icon({ d }) { return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg> }
 
-function AuthView({ onAuthed, notify }) {
+function AuthView({ onAuthed, notify, onShowLegal }) {
   const [mode, setMode] = useState('login')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -60,6 +61,7 @@ function AuthView({ onAuthed, notify }) {
           {mode === 'register' && <input placeholder="الاسم الكامل" value={name} onChange={e => setName(e.target.value)} required />}
           <input type="email" placeholder="البريد الإلكتروني" value={email} onChange={e => setEmail(e.target.value)} required dir="ltr" style={{ textAlign: 'left' }} />
           <input type="password" placeholder="كلمة المرور (6 أحرف على الأقل)" value={password} onChange={e => setPassword(e.target.value)} required dir="ltr" style={{ textAlign: 'left' }} />
+          {mode === 'register' && <p className="muted" style={{ margin: 0, fontSize: 13 }}>بإنشاء الحساب فإنك توافق على <button type="button" className="link-btn" onClick={() => onShowLegal('terms')}>شروط الاستعمال</button> و<button type="button" className="link-btn" onClick={() => onShowLegal('privacy')}>سياسة الخصوصية</button>.</p>}
           <button className="btn" disabled={busy}>{busy ? '...' : (mode === 'login' ? 'دخول' : 'إنشاء الحساب')}</button>
         </form>
         <p className="muted" style={{ marginTop: 10, marginBottom: 0 }}>حساب المسؤول يظهر له زر لوحة التحكم بعد تسجيل الدخول.</p>
@@ -256,6 +258,7 @@ export default function App() {
   const [bookingDate, setBookingDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [bookingTime, setBookingTime] = useState('09:00')
   const [showAdmin, setShowAdmin] = useState(false)
+  const [legal, setLegal] = useState(null)
   const chatEnd = useRef(null)
 
   function notify(m) { setToast(m); setTimeout(() => setToast(''), 2600) }
@@ -344,7 +347,17 @@ export default function App() {
   const activeVetObj = activeVet || vets[0]
 
   if (loading) return <div className="app"><div className="screen"><p className="muted">جارٍ التحميل...</p></div></div>
-  if (!user) return <div className="app"><AuthView onAuthed={async (u) => { setUser(u); await loadAll(u) }} notify={notify} />{toast && <div className="toast">{toast}</div>}</div>
+  if (!user) return (
+    <div className="app">
+      {legal ? <Legal page={legal} back={() => setLegal(null)} /> : <AuthView onAuthed={async (u) => { setUser(u); await loadAll(u) }} notify={notify} onShowLegal={setLegal} />}
+      <footer className="legal-footer">
+        <button type="button" className="link-btn" onClick={() => setLegal('privacy')}>سياسة الخصوصية</button>
+        <span className="muted">·</span>
+        <button type="button" className="link-btn" onClick={() => setLegal('terms')}>شروط الاستعمال</button>
+      </footer>
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  )
 
   return (
     <div className="app">
@@ -360,7 +373,7 @@ export default function App() {
       </header>
 
       <main className="screen">
-        {showAdmin && user.role === 'admin' ? <AdminView notify={notify} /> : (
+        {legal ? <Legal page={legal} back={() => setLegal(null)} /> : showAdmin && user.role === 'admin' ? <AdminView notify={notify} /> : (
           <>
             {tab === 'home' && (
               <div className="stack">
@@ -572,9 +585,17 @@ export default function App() {
         )}
       </main>
 
+      {!showAdmin && !legal && (
+        <footer className="legal-footer">
+          <button type="button" className="link-btn" onClick={() => setLegal('privacy')}>سياسة الخصوصية</button>
+          <span className="muted">·</span>
+          <button type="button" className="link-btn" onClick={() => setLegal('terms')}>شروط الاستعمال</button>
+        </footer>
+      )}
+
       <nav aria-label="التنقل">
         {TABS.map(([id, label, d]) => (
-          <button key={id} aria-current={tab === id && !showAdmin ? 'page' : undefined} onClick={() => { setShowAdmin(false); setTab(id); if (id === 'chat' && !activeVet && vets[0]) openChat(vets[0]) }}>
+          <button key={id} aria-current={tab === id && !showAdmin && !legal ? 'page' : undefined} onClick={() => { setShowAdmin(false); setLegal(null); setTab(id); if (id === 'chat' && !activeVet && vets[0]) openChat(vets[0]) }}>
             <Icon d={d} />
             <span>{label}</span>
           </button>

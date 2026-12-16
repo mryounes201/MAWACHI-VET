@@ -48,3 +48,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;st
 .list{display:flex;flex-direction:column;gap:10px}
 @media (max-width:520px){.stats{grid-template-columns:repeat(3,1fr)} .row.resp{flex-direction:column;align-items:stretch}}
 @media (prefers-reduced-motion:no-preference){.toast{animation:pop .2s ease-out}@keyframes pop{from{opacity:0;transform:translateY(6px)}}}
+
+.legal-footer{display:flex;gap:8px;justify-content:center;align-items:center;padding:8px 16px 10px;font-size:13px}
+.link-btn{background:none;border:0;padding:0;color:var(--green);font:inherit;font-size:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.link-btn:hover{opacity:.85}
