@@ -34,6 +34,9 @@ function AuthView({ onAuthed, notify, onShowLegal }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [accountType, setAccountType] = useState('breeder')
+  const [phone, setPhone] = useState('')
+  const [wilaya, setWilaya] = useState('')
   const [busy, setBusy] = useState(false)
   async function submit(e) {
     e.preventDefault()
@@ -41,7 +44,7 @@ function AuthView({ onAuthed, notify, onShowLegal }) {
     try {
       const data = mode === 'login'
         ? await api.login({ email, password })
-        : await api.register({ name, email, password })
+        : await api.register({ name, email, password, accountType, phone, wilaya })
       onAuthed(data.user)
     } catch (err) { notify(err.message) } finally { setBusy(false) }
   }
@@ -58,11 +61,26 @@ function AuthView({ onAuthed, notify, onShowLegal }) {
           <button className={'btn grow ' + (mode === 'register' ? '' : 'alt')} onClick={() => setMode('register')}>حساب جديد</button>
         </div>
         <form className="stack" onSubmit={submit}>
-          {mode === 'register' && <input placeholder="الاسم الكامل" value={name} onChange={e => setName(e.target.value)} required />}
+          {mode === 'register' && (
+            <>
+              <div>
+                <div style={{ fontWeight: 700, marginBottom: 8 }}>نوع الحساب</div>
+                <div className="row">
+                  <button type="button" className={'btn grow ' + (accountType === 'breeder' ? '' : 'alt')} onClick={() => setAccountType('breeder')}>مربي مواشي</button>
+                  <button type="button" className={'btn grow ' + (accountType === 'vet' ? '' : 'alt')} onClick={() => setAccountType('vet')}>طبيب بيطري</button>
+                </div>
+              </div>
+              <input placeholder={accountType === 'vet' ? 'اسم الطبيب (مثال: د. أحمد)' : 'الاسم الكامل'} value={name} onChange={e => setName(e.target.value)} required />
+              <div className="row resp">
+                <input placeholder="رقم الهاتف (اختياري)" value={phone} onChange={e => setPhone(e.target.value)} dir="ltr" style={{ textAlign: 'left' }} />
+                <input placeholder="الولاية (اختياري)" value={wilaya} onChange={e => setWilaya(e.target.value)} />
+              </div>
+            </>
+          )}
           <input type="email" placeholder="البريد الإلكتروني" value={email} onChange={e => setEmail(e.target.value)} required dir="ltr" style={{ textAlign: 'left' }} />
           <input type="password" placeholder="كلمة المرور (6 أحرف على الأقل)" value={password} onChange={e => setPassword(e.target.value)} required dir="ltr" style={{ textAlign: 'left' }} />
           {mode === 'register' && <p className="muted" style={{ margin: 0, fontSize: 13 }}>بإنشاء الحساب فإنك توافق على <button type="button" className="link-btn" onClick={() => onShowLegal('terms')}>شروط الاستعمال</button> و<button type="button" className="link-btn" onClick={() => onShowLegal('privacy')}>سياسة الخصوصية</button>.</p>}
-          <button className="btn" disabled={busy}>{busy ? '...' : (mode === 'login' ? 'دخول' : 'إنشاء الحساب')}</button>
+          <button className="btn" disabled={busy}>{busy ? '...' : (mode === 'login' ? 'دخول' : (accountType === 'vet' ? 'إنشاء حساب طبيب' : 'إنشاء حساب مربي'))}</button>
         </form>
         <p className="muted" style={{ marginTop: 10, marginBottom: 0 }}>حساب المسؤول يظهر له زر لوحة التحكم بعد تسجيل الدخول.</p>
       </div>
@@ -216,7 +234,14 @@ function AdminView({ notify }) {
         <div className="list">
           {users.slice(0, 8).map(u => (
             <div key={u.id} className="row" style={{ justifyContent: 'space-between', borderBottom: '1px solid var(--line)', paddingBottom: 8 }}>
-              <div><div style={{ fontWeight: 700 }}>{u.name} {u.role === 'admin' && <span className="chip ok">مسؤول</span>}</div><div className="muted" dir="ltr" style={{ textAlign: 'left' }}>{u.email}</div></div>
+              <div>
+                <div style={{ fontWeight: 700 }}>
+                  {u.name} {u.role === 'admin' && <span className="chip ok">مسؤول</span>}
+                  {u.account_type === 'vet' ? <span className="chip" style={{marginInlineStart:6}}>طبيب بيطري</span> : <span className="chip" style={{marginInlineStart:6}}>مربي</span>}
+                </div>
+                <div className="muted" dir="ltr" style={{ textAlign: 'left' }}>{u.email}</div>
+                {(u.phone || u.wilaya) && <div className="muted">{[u.wilaya, u.phone].filter(Boolean).join(' · ')}</div>}
+              </div>
               <div className="muted">{new Date(u.created_at).toLocaleDateString('ar-DZ')}</div>
             </div>
           ))}
@@ -365,7 +390,7 @@ export default function App() {
         <Logo />
         <div>
           <b>mawachi.vet</b>
-          <div><small>مرحبًا، {user.name}</small></div>
+          <div><small>مرحبًا، {user.name}{user.account_type === 'vet' ? ' (طبيب بيطري)' : user.role === 'admin' ? '' : ' (مربي)'}</small></div>
         </div>
         <div className="spacer" />
         {user.role === 'admin' && <button className="icon-btn" onClick={() => { setShowAdmin(v => !v); }} aria-label="لوحة التحكم" title="لوحة التحكم">⚙</button>}

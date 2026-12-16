@@ -75,6 +75,9 @@ ensureColumn('animals', 'category', "TEXT NOT NULL DEFAULT 'بقر'")
 ensureColumn('animals', 'breed', "TEXT NOT NULL DEFAULT ''")
 ensureColumn('animals', 'sex', "TEXT NOT NULL DEFAULT ''")
 ensureColumn('animals', 'weight', "TEXT NOT NULL DEFAULT ''")
+ensureColumn('users', 'account_type', "TEXT NOT NULL DEFAULT 'breeder'")
+ensureColumn('users', 'phone', "TEXT NOT NULL DEFAULT ''")
+ensureColumn('users', 'wilaya', "TEXT NOT NULL DEFAULT ''")
 
 const vetCount = db.prepare('SELECT COUNT(*) as c FROM vets').get().c
 if (vetCount === 0) {
@@ -107,6 +110,8 @@ if (postCount === 0) {
 }
 
 export function seedUserAnimals(userId) {
+  const user = db.prepare('SELECT account_type FROM users WHERE id=?').get(userId)
+  if (user && user.account_type === 'vet') return
   const count = db.prepare('SELECT COUNT(*) as c FROM animals WHERE user_id=?').get(userId).c
   if (count > 0) return
   const insert = db.prepare('INSERT INTO animals (user_id,tag,kind,age,status,notes,category,breed,sex,weight) VALUES (?,?,?,?,?,?,?,?,?,?)')
@@ -119,11 +124,13 @@ export function seedUserAnimals(userId) {
   for (const r of rows) insert.run(...r)
 }
 
-export function createUser({ name, email, password, role = 'user' }) {
+export function createUser({ name, email, password, role = 'user', account_type = 'breeder', phone = '', wilaya = '' }) {
   const password_hash = bcrypt.hashSync(password, 10)
-  const info = db.prepare('INSERT INTO users (name,email,password_hash,role) VALUES (?,?,?,?)').run(name, email.toLowerCase(), password_hash, role)
+  const type = account_type === 'vet' ? 'vet' : 'breeder'
+  const info = db.prepare('INSERT INTO users (name,email,password_hash,role,account_type,phone,wilaya) VALUES (?,?,?,?,?,?,?)')
+    .run(name, email.toLowerCase(), password_hash, role, type, String(phone || '').trim(), String(wilaya || '').trim())
   seedUserAnimals(info.lastInsertRowid)
-  return db.prepare('SELECT id,name,email,role,created_at FROM users WHERE id=?').get(info.lastInsertRowid)
+  return db.prepare('SELECT id,name,email,role,account_type,phone,wilaya,created_at FROM users WHERE id=?').get(info.lastInsertRowid)
 }
 
 export function findUserByEmail(email) {
@@ -131,7 +138,7 @@ export function findUserByEmail(email) {
 }
 
 export function findUserById(id) {
-  return db.prepare('SELECT id,name,email,role,created_at FROM users WHERE id=?').get(id)
+  return db.prepare('SELECT id,name,email,role,account_type,phone,wilaya,created_at FROM users WHERE id=?').get(id)
 }
 
 export function ensureAdmin() {
@@ -144,6 +151,6 @@ export function ensureAdmin() {
     db.prepare('UPDATE users SET role=? WHERE id=?').run('admin', existing.id)
     return
   }
-  createUser({ name, email, password, role: 'admin' })
+  createUser({ name, email, password, role: 'admin', account_type: 'breeder' })
   console.log('Admin user created:', email)
 }

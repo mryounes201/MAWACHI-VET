@@ -30,18 +30,26 @@ app.use(express.json())
 app.use(cookieParser())
 app.use('/uploads', express.static(uploadsDir))
 
-function safeUser(u) { return { id: u.id, name: u.name, email: u.email, role: u.role } }
+function safeUser(u) { return { id: u.id, name: u.name, email: u.email, role: u.role, account_type: u.account_type || 'breeder', phone: u.phone || '', wilaya: u.wilaya || '' } }
 function bad(res, msg, code = 400) { return res.status(code).json({ error: msg }) }
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }))
 
 app.post('/api/auth/register', (req, res) => {
-  const { name, email, password } = req.body || {}
+  const { name, email, password, accountType, account_type, phone, wilaya } = req.body || {}
   if (!name || String(name).trim().length < 2) return bad(res, 'الاسم مطلوب')
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) return bad(res, 'البريد الإلكتروني غير صالح')
   if (!password || String(password).length < 6) return bad(res, 'كلمة المرور يجب أن تكون 6 أحرف على الأقل')
+  const type = (accountType || account_type) === 'vet' ? 'vet' : 'breeder'
   if (findUserByEmail(email)) return bad(res, 'هذا البريد مسجل بالفعل', 409)
-  const user = createUser({ name: String(name).trim(), email: String(email).trim(), password: String(password) })
+  const user = createUser({
+    name: String(name).trim(),
+    email: String(email).trim(),
+    password: String(password),
+    account_type: type,
+    phone: String(phone || '').trim(),
+    wilaya: String(wilaya || '').trim(),
+  })
   const token = signToken(user)
   setAuthCookie(res, token)
   res.status(201).json({ user: safeUser(user) })
@@ -244,7 +252,7 @@ app.get('/api/admin/stats', authRequired, adminRequired, (_req, res) => {
 })
 
 app.get('/api/admin/users', authRequired, adminRequired, (_req, res) => {
-  const users = db.prepare('SELECT id,name,email,role,created_at FROM users ORDER BY id DESC LIMIT 200').all()
+  const users = db.prepare('SELECT id,name,email,role,account_type,phone,wilaya,created_at FROM users ORDER BY id DESC LIMIT 200').all()
   res.json({ users })
 })
 
