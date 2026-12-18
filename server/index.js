@@ -96,17 +96,7 @@ app.use('/uploads', express.static(uploadsDir))
 function safeUser(u) { return { id: u.id, name: u.name, email: u.email, role: u.role, account_type: u.account_type || 'breeder', phone: u.phone || '', wilaya: u.wilaya || '' } }
 function bad(res, msg, code = 400) { return res.status(code).json({ error: msg }) }
 
-app.get('/api/health', (req, res) => {
-  // Temporary verification: /api/health?debug=1 logs client IP headers once per request.
-  if (req.query.debug === '1') {
-    console.log('[ip-debug]', {
-      ip: req.ip,
-      cf_connecting_ip: req.headers['cf-connecting-ip'] || null,
-      x_forwarded_for: req.headers['x-forwarded-for'] || null,
-    })
-  }
-  res.json({ ok: true })
-})
+app.get('/api/health', (_req, res) => res.json({ ok: true }))
 
 app.post('/api/auth/register', (req, res) => {
   const { name, email, password, accountType, account_type, phone, wilaya, role } = req.body || {}
