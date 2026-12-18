@@ -5,6 +5,8 @@ import bcrypt from 'bcryptjs'
 import path from 'node:path'
 import fs from 'node:fs'
 import multer from 'multer'
+import helmet from 'helmet'
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit'
 import { fileURLToPath } from 'node:url'
 import { db, createUser, findUserByEmail, ensureAdmin } from './db.js'
 import { adminRequired, authRequired, clearAuthCookie, optionalAuth, setAuthCookie, signToken } from './auth.js'
@@ -12,6 +14,35 @@ import { adminRequired, authRequired, clearAuthCookie, optionalAuth, setAuthCook
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const app = express()
 const PORT = process.env.PORT || 3001
+
+app.disable('x-powered-by')
+app.set('trust proxy', 1)
+
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com"],
+      imgSrc: ["'self'", "data:", "blob:", "https://i.ytimg.com", "https://img.youtube.com"],
+      mediaSrc: ["'self'", "blob:"],
+      connectSrc: ["'self'"],
+      frameSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"],
+    },
+  },
+  hsts: { maxAge: 15552000, includeSubDomains: true },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+}))
+
+app.use((req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  next()
+})
 
 const uploadsDir = process.env.UPLOADS_DIR || path.join(path.dirname(process.env.DB_PATH || path.join(process.cwd(), 'data', 'mawachi.db')), 'uploads')
 fs.mkdirSync(uploadsDir, { recursive: true })
@@ -26,17 +57,60 @@ const upload = multer({ storage, limits: { fileSize: 200 * 1024 * 1024 } })
 
 ensureAdmin()
 
-app.use(express.json())
+const limiterKey = (req) => {
+  // Prefer Cloudflare's real client IP. Do NOT trust X-Forwarded-For (client can spoof it
+  // on direct-to-origin requests). Fall back to req.ip (Render/Express remote address).
+  const cf = req.headers['cf-connecting-ip']
+  let raw = ''
+  if (typeof cf === 'string' && cf.trim()) raw = cf.split(',')[0].trim()
+  else raw = req.ip || ''
+  // ipKeyGenerator normalizes IPv6 addresses (required by express-rate-limit v8).
+  return ipKeyGenerator(raw || '127.0.0.1')
+}
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, keyGenerator: limiterKey, message: { error: 'محاولات كثيرة، حاول لاحقًا' } })
+const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false, keyGenerator: limiterKey, message: { error: 'طلبات كثيرة، حاول لاحقًا' } })
+
+app.use(express.json({ limit: '200kb' }))
 app.use(cookieParser())
+app.use('/api', apiLimiter)
+app.use('/api/auth/login', authLimiter)
+app.use('/api/auth/register', authLimiter)
+
+// Basic CSRF guard for cookie-authenticated mutating requests.
+app.use('/api', (req, res, next) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next()
+  const origin = req.get('origin')
+  if (!origin) return next() // allow non-browser/curl/health clients with no Origin
+  try {
+    const u = new URL(origin)
+    const host = req.get('host')
+    const xfHost = req.get('x-forwarded-host')
+    const allowed = new Set([host, xfHost, req.hostname].filter(Boolean).flatMap(h => String(h).split(',').map(x => x.trim())))
+    if (allowed.has(u.host) || allowed.has(u.hostname)) return next()
+  } catch {}
+  return res.status(403).json({ error: 'طلب غير مسموح' })
+})
+
 app.use('/uploads', express.static(uploadsDir))
 
 function safeUser(u) { return { id: u.id, name: u.name, email: u.email, role: u.role, account_type: u.account_type || 'breeder', phone: u.phone || '', wilaya: u.wilaya || '' } }
 function bad(res, msg, code = 400) { return res.status(code).json({ error: msg }) }
 
-app.get('/api/health', (_req, res) => res.json({ ok: true }))
+app.get('/api/health', (req, res) => {
+  // Temporary verification: /api/health?debug=1 logs client IP headers once per request.
+  if (req.query.debug === '1') {
+    console.log('[ip-debug]', {
+      ip: req.ip,
+      cf_connecting_ip: req.headers['cf-connecting-ip'] || null,
+      x_forwarded_for: req.headers['x-forwarded-for'] || null,
+    })
+  }
+  res.json({ ok: true })
+})
 
 app.post('/api/auth/register', (req, res) => {
-  const { name, email, password, accountType, account_type, phone, wilaya } = req.body || {}
+  const { name, email, password, accountType, account_type, phone, wilaya, role } = req.body || {}
+  if (role && role !== 'user') return bad(res, 'غير مسموح', 403)
   if (!name || String(name).trim().length < 2) return bad(res, 'الاسم مطلوب')
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) return bad(res, 'البريد الإلكتروني غير صالح')
   if (!password || String(password).length < 6) return bad(res, 'كلمة المرور يجب أن تكون 6 أحرف على الأقل')
@@ -83,7 +157,7 @@ app.get('/api/animals', authRequired, (req, res) => {
 app.post('/api/animals', authRequired, (req, res) => {
   const { tag, kind, age, status, notes, category, breed, sex, weight } = req.body || {}
   if (!tag || !kind || !age) return bad(res, 'رقم الأذن والنوع والعمر مطلوبة')
-  const cat = ['بقر','غنم','ماعز'].includes(String(category)) ? String(category) : 'بقر'
+  const cat = ['بقر', 'غنم', 'ماعز'].includes(String(category)) ? String(category) : 'بقر'
   try {
     const info = db.prepare('INSERT INTO animals (user_id,tag,kind,age,status,notes,category,breed,sex,weight) VALUES (?,?,?,?,?,?,?,?,?,?)')
       .run(req.user.id, String(tag).trim(), String(kind).trim(), String(age).trim(), String(status || 'سليم').trim(), String(notes || '').trim(), cat, String(breed || '').trim(), String(sex || '').trim(), String(weight || '').trim())
@@ -104,7 +178,7 @@ app.put('/api/animals/:id', authRequired, (req, res) => {
   if (!t) return bad(res, 'رقم الأذن مطلوب')
   const dup = db.prepare('SELECT id FROM animals WHERE user_id=? AND tag=? AND id<>?').get(req.user.id, t, id)
   if (dup) return bad(res, 'رقم الأذن موجود بالفعل', 409)
-  const cat = ['بقر','غنم','ماعز'].includes(String(category || cur.category)) ? String(category || cur.category) : 'بقر'
+  const cat = ['بقر', 'غنم', 'ماعز'].includes(String(category || cur.category)) ? String(category || cur.category) : 'بقر'
   db.prepare('UPDATE animals SET tag=?,kind=?,age=?,status=?,notes=?,category=?,breed=?,sex=?,weight=? WHERE id=? AND user_id=?')
     .run(t, String(kind || cur.kind), String(age || cur.age), String(status || cur.status), String(notes ?? cur.notes).trim(), cat, String(breed ?? cur.breed ?? '').trim(), String(sex ?? cur.sex ?? '').trim(), String(weight ?? cur.weight ?? '').trim(), id, req.user.id)
   const animal = db.prepare('SELECT id,tag,kind,category,breed,sex,weight,age,status,notes,created_at FROM animals WHERE id=?').get(id)
@@ -137,8 +211,8 @@ app.post('/api/bookings', authRequired, (req, res) => {
     .run(req.user.id, vet.id, date, time, 'قيد التأكيد')
   const booking = db.prepare(`
     SELECT b.id,b.date,b.time,b.status,b.created_at,b.vet_id, v.name as vetName, v.wilaya as wil, v.spec, v.phone
-    FROM bookings b JOIN vets v ON v.id=b.vet_id WHERE b.id=?
-  `).get(info.lastInsertRowid)
+    FROM bookings b JOIN vets v ON v.id=b.vet_id WHERE b.id=? AND b.user_id=?
+  `).get(info.lastInsertRowid, req.user.id)
   res.status(201).json({ booking })
 })
 
@@ -148,8 +222,8 @@ app.patch('/api/bookings/:id/cancel', authRequired, (req, res) => {
   if (!info.changes) return bad(res, 'غير موجود', 404)
   const booking = db.prepare(`
     SELECT b.id,b.date,b.time,b.status,b.created_at,b.vet_id, v.name as vetName, v.wilaya as wil, v.spec, v.phone
-    FROM bookings b JOIN vets v ON v.id=b.vet_id WHERE b.id=?
-  `).get(id)
+    FROM bookings b JOIN vets v ON v.id=b.vet_id WHERE b.id=? AND b.user_id=?
+  `).get(id, req.user.id)
   res.json({ booking })
 })
 
@@ -172,6 +246,7 @@ app.post('/api/messages/:vetId', authRequired, (req, res) => {
   if (!vet) return bad(res, 'الطبيب غير موجود', 404)
   const text = String(req.body?.text || '').trim()
   if (!text) return bad(res, 'الرسالة فارغة')
+  if (text.length > 2000) return bad(res, 'الرسالة طويلة جدًا')
   db.prepare('INSERT INTO messages (user_id,vet_id,sender,text) VALUES (?,?,?,?)').run(req.user.id, vetId, 'user', text)
   const reply = 'شكرًا لتواصلك. تم استلام رسالتك وسيرد عليك الطبيب البيطري في أقرب وقت. للحالات الطارئة يرجى الاتصال مباشرة.'
   db.prepare('INSERT INTO messages (user_id,vet_id,sender,text) VALUES (?,?,?,?)').run(req.user.id, vetId, 'vet', reply)
@@ -186,12 +261,12 @@ app.get('/api/posts', (_req, res) => {
 })
 
 // Admin posts
-app.get('/api/admin/posts', adminRequired, (_req, res) => {
+app.get('/api/admin/posts', authRequired, adminRequired, (_req, res) => {
   const posts = db.prepare('SELECT * FROM posts ORDER BY datetime(created_at) DESC, id DESC').all()
   res.json({ posts })
 })
 
-app.post('/api/admin/posts', adminRequired, upload.single('video'), (req, res) => {
+app.post('/api/admin/posts', authRequired, adminRequired, upload.single('video'), (req, res) => {
   const { title, body, type, videoUrl, isPublished } = req.body || {}
   if (!title || !String(title).trim()) return bad(res, 'العنوان مطلوب')
   const kind = type === 'ad' ? 'ad' : 'video'
@@ -208,7 +283,7 @@ app.post('/api/admin/posts', adminRequired, upload.single('video'), (req, res) =
   res.status(201).json({ post })
 })
 
-app.put('/api/admin/posts/:id', adminRequired, upload.single('video'), (req, res) => {
+app.put('/api/admin/posts/:id', authRequired, adminRequired, upload.single('video'), (req, res) => {
   const id = Number(req.params.id)
   const existing = db.prepare('SELECT * FROM posts WHERE id=?').get(id)
   if (!existing) return bad(res, 'المنشور غير موجود', 404)
@@ -227,7 +302,7 @@ app.put('/api/admin/posts/:id', adminRequired, upload.single('video'), (req, res
   res.json({ post: db.prepare('SELECT * FROM posts WHERE id=?').get(id) })
 })
 
-app.delete('/api/admin/posts/:id', adminRequired, (req, res) => {
+app.delete('/api/admin/posts/:id', authRequired, adminRequired, (req, res) => {
   const id = Number(req.params.id)
   const existing = db.prepare('SELECT * FROM posts WHERE id=?').get(id)
   if (!existing) return bad(res, 'المنشور غير موجود', 404)

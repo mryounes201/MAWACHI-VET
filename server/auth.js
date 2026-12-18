@@ -33,7 +33,7 @@ function getSecret() {
 }
 
 export function signToken(user) {
-  return jwt.sign({ uid: user.id }, getSecret(), { expiresIn: '7d' })
+  return jwt.sign({ uid: user.id }, getSecret(), { algorithm: 'HS256', expiresIn: '7d' })
 }
 
 export function setAuthCookie(res, token) {
@@ -55,7 +55,7 @@ export function authRequired(req, res, next) {
   const token = req.cookies?.[COOKIE]
   if (!token) return res.status(401).json({ error: 'يجب تسجيل الدخول' })
   try {
-    const payload = jwt.verify(token, getSecret())
+    const payload = jwt.verify(token, getSecret(), { algorithms: ['HS256'] })
     const user = findUserById(payload.uid)
     if (!user) return res.status(401).json({ error: 'يجب تسجيل الدخول' })
     req.user = user
@@ -74,7 +74,7 @@ export function optionalAuth(req, _res, next) {
   const token = req.cookies?.[COOKIE]
   if (!token) return next()
   try {
-    const payload = jwt.verify(token, getSecret())
+    const payload = jwt.verify(token, getSecret(), { algorithms: ['HS256'] })
     const user = findUserById(payload.uid)
     if (user) req.user = user
   } catch {}

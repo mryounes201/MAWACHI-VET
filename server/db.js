@@ -125,7 +125,7 @@ export function seedUserAnimals(userId) {
 }
 
 export function createUser({ name, email, password, role = 'user', account_type = 'breeder', phone = '', wilaya = '' }) {
-  const password_hash = bcrypt.hashSync(password, 10)
+  const password_hash = bcrypt.hashSync(password, 12)
   const type = account_type === 'vet' ? 'vet' : 'breeder'
   const info = db.prepare('INSERT INTO users (name,email,password_hash,role,account_type,phone,wilaya) VALUES (?,?,?,?,?,?,?)')
     .run(name, email.toLowerCase(), password_hash, role, type, String(phone || '').trim(), String(wilaya || '').trim())
